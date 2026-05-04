@@ -1,0 +1,234 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Santri Hub - Arrahman</title>
+    
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    
+    <!-- React & Babel -->
+    <script src="https://unpkg.com/react@18/umd/react.production.min.js" crossorigin></script>
+    <script src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js" crossorigin></script>
+    <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+
+    <!-- Firebase SDK (Compatibility Mode) -->
+    <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-app-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-auth-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-firestore-compat.js"></script>
+
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;600;700;800&display=swap');
+        body { font-family: 'Plus Jakarta Sans', sans-serif; background-color: #f1f5f9; margin: 0; }
+        #root { max-width: 480px; margin: 0 auto; min-height: 100vh; background: white; box-shadow: 0 0 50px rgba(0,0,0,0.1); position: relative; }
+        .no-scrollbar::-webkit-scrollbar { display: none; }
+        .loading-ring {
+            width: 40px; height: 40px; border: 4px solid #f3f3f3;
+            border-top: 4px solid #059669; border-radius: 50%;
+            animation: spin 1s linear infinite;
+        }
+        @keyframes spin { 0% { transform: rotate(0deg); } 100% { transform: rotate(360deg); } }
+    </style>
+</head>
+<body>
+
+    <div id="root">
+        <div class="flex flex-col items-center justify-center h-screen space-y-4">
+            <div class="loading-ring"></div>
+            <p class="text-emerald-700 font-bold animate-pulse">MEMUAT SISTEM...</p>
+        </div>
+    </div>
+
+    <script type="text/babel">
+        const { useState, useEffect, useRef } = React;
+
+        // Inisialisasi Firebase dengan proteksi error
+        const initFirebase = () => {
+            try {
+                const config = window.__firebase_config ? JSON.parse(window.__firebase_config) : {
+                    apiKey: "", authDomain: "", projectId: "default-project",
+                    storageBucket: "", messagingSenderId: "", appId: ""
+                };
+                
+                if (!firebase.apps.length) {
+                    firebase.initializeApp(config);
+                }
+                return { auth: firebase.auth(), db: firebase.firestore() };
+            } catch (err) {
+                console.error("Gagal inisialisasi Firebase:", err);
+                return null;
+            }
+        };
+
+        const fb = initFirebase();
+        const APP_ID = window.__app_id || 'santri-hub-prod';
+
+        function App() {
+            const [tab, setTab] = useState('jadwal');
+            const [user, setUser] = useState(null);
+            const [messages, setMessages] = useState([]);
+            const [inputText, setInputText] = useState('');
+            const chatEndRef = useRef(null);
+
+            const jadwalData = [
+                { hari: 'Senin', m1: 'Hadis Arbain', u1: 'Ust. Sahal', m2: '-', u2: '' },
+                { hari: 'Selasa', m1: 'Nahwu', u1: 'Lora Miqdad', m2: 'Fiqih Fasolatan', u2: 'Lora Miqdad' },
+                { hari: 'Rabu', m1: 'B. Arab', u1: 'Ust. Sahal', m2: 'Shorof', u2: 'Pengasuh' },
+                { hari: 'Kamis', m1: 'Ke-NU-an', u1: 'Pengasuh', m2: '-', u2: '' },
+                { hari: 'Jumat', m1: 'Mabadi\' Fiqih', u1: 'Ust. Mahfud', m2: '-', u2: '' },
+                { hari: 'Sabtu', m1: 'Fiqih', u1: 'Lora Miqdad', m2: 'Tajwid', u2: 'Ust. Mahfud' },
+                { hari: 'Minggu', m1: 'Tauhid', u1: 'Nyai Anis', m2: 'Wasoya', u2: 'Nyai Anis' }
+            ];
+
+            useEffect(() => {
+                if (!fb) return;
+                
+                const handleAuth = async () => {
+                    if (window.__initial_auth_token) {
+                        await fb.auth.signInWithCustomToken(window.__initial_auth_token);
+                    } else {
+                        await fb.auth.signInAnonymously();
+                    }
+                };
+
+                handleAuth();
+                const unsub = fb.auth.onAuthStateChanged(u => setUser(u));
+                return () => unsub();
+            }, []);
+
+            useEffect(() => {
+                if (!user || !fb) return;
+                const path = `/artifacts/${APP_ID}/public/data/chat`;
+                
+                const unsub = fb.db.collection(path)
+                    .onSnapshot(snap => {
+                        const msgs = snap.docs.map(doc => ({ id: doc.id, ...doc.data() }));
+                        setMessages(msgs.sort((a, b) => a.time - b.time));
+                        setTimeout(() => chatEndRef.current?.scrollIntoView({ behavior: 'smooth' }), 100);
+                    }, err => console.warn("Waiting for database..."));
+                
+                return () => unsub();
+            }, [user]);
+
+            const sendMessage = async (e) => {
+                e.preventDefault();
+                if (!inputText.trim() || !user || !fb) return;
+                
+                const text = inputText;
+                setInputText('');
+                
+                try {
+                    await fb.db.collection(`/artifacts/${APP_ID}/public/data/chat`).add({
+                        text: text,
+                        uid: user.uid,
+                        sender: `Santri-${user.uid.slice(0, 4)}`,
+                        time: Date.now()
+                    });
+                } catch (e) { console.error("Send failed:", e); }
+            };
+
+            return (
+                <div className="flex flex-col h-screen bg-white">
+                    {/* Header Modern */}
+                    <div className="bg-emerald-900 text-white p-6 pb-8 shrink-0 rounded-b-[32px] shadow-lg">
+                        <div className="flex items-center justify-between mb-6">
+                            <div className="flex items-center gap-3">
+                                <div className="bg-emerald-500/20 p-2 rounded-xl">
+                                    <svg className="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M12 6.253v13m0-13C10.832 5.477 9.246 5 7.5 5S4.168 5.477 3 6.253v13C4.168 18.477 5.754 18 7.5 18s3.332.477 4.5 1.253m0-13C13.168 5.477 14.754 5 16.5 5c1.747 0 3.332.477 4.5 1.253v13C19.832 18.477 18.247 18 16.5 18c-1.746 0-3.332.477-4.5 1.253"></path></svg>
+                                </div>
+                                <div>
+                                    <h1 className="text-lg font-extrabold tracking-tight">Santri Hub</h1>
+                                    <p className="text-[10px] text-emerald-400 font-bold tracking-widest uppercase">Ponpes Arrahman</p>
+                                </div>
+                            </div>
+                            <div className="h-2 w-2 rounded-full bg-emerald-400 animate-pulse"></div>
+                        </div>
+
+                        <div className="flex bg-black/20 p-1 rounded-2xl">
+                            <button onClick={() => setTab('jadwal')} className={`flex-1 py-3 text-xs font-bold rounded-xl transition-all ${tab === 'jadwal' ? 'bg-white text-emerald-900 shadow-xl' : 'text-emerald-100/60'}`}>
+                                JADWAL
+                            </button>
+                            <button onClick={() => setTab('chat')} className={`flex-1 py-3 text-xs font-bold rounded-xl transition-all ${tab === 'chat' ? 'bg-white text-emerald-900 shadow-xl' : 'text-emerald-100/60'}`}>
+                                FORUM
+                            </button>
+                        </div>
+                    </div>
+
+                    {/* Content */}
+                    <div className="flex-1 overflow-y-auto no-scrollbar bg-slate-50">
+                        {tab === 'jadwal' ? (
+                            <div className="p-5 space-y-4">
+                                {jadwalData.map((j, i) => (
+                                    <div key={i} className="bg-white p-4 rounded-2xl border border-slate-100 shadow-sm">
+                                        <div className="flex justify-between items-center mb-3">
+                                            <span className="text-[10px] font-black text-emerald-700 bg-emerald-50 px-2 py-1 rounded-md uppercase tracking-wider">{j.hari}</span>
+                                        </div>
+                                        <div className="space-y-4">
+                                            <div className="flex gap-4">
+                                                <div className="w-1 bg-emerald-500 rounded-full"></div>
+                                                <div>
+                                                    <p className="text-sm font-bold text-slate-800">{j.m1}</p>
+                                                    <p className="text-[10px] text-slate-400">{j.u1}</p>
+                                                </div>
+                                            </div>
+                                            {j.m2 !== '-' && (
+                                                <div className="flex gap-4">
+                                                    <div className="w-1 bg-amber-400 rounded-full"></div>
+                                                    <div>
+                                                        <p className="text-sm font-bold text-slate-800">{j.m2}</p>
+                                                        <p className="text-[10px] text-slate-400">{j.u2}</p>
+                                                    </div>
+                                                </div>
+                                            )}
+                                        </div>
+                                    </div>
+                                ))}
+                                <div className="h-10"></div>
+                            </div>
+                        ) : (
+                            <div className="p-5 flex flex-col gap-4 min-h-full">
+                                {messages.length === 0 && (
+                                    <div className="flex flex-col items-center justify-center opacity-30 mt-20">
+                                        <svg className="w-12 h-12 mb-2" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path d="M8 12h.01M12 12h.01M16 12h.01M21 12c0 4.418-4.03 8-9 8a9.863 9.863 0 01-4.255-.949L3 20l1.395-3.72C3.512 15.042 3 13.574 3 12c0-4.418 4.03-8 9-8s9 3.582 9 8z"></path></svg>
+                                        <p className="text-xs font-bold uppercase tracking-widest">Belum ada obrolan</p>
+                                    </div>
+                                )}
+                                {messages.map(m => (
+                                    <div key={m.id} className={`flex flex-col ${m.uid === user?.uid ? 'items-end' : 'items-start'}`}>
+                                        <span className="text-[9px] font-bold text-slate-400 mb-1 px-2">{m.sender}</span>
+                                        <div className={`p-3 rounded-2xl text-sm max-w-[85%] shadow-sm ${m.uid === user?.uid ? 'bg-emerald-700 text-white rounded-br-none' : 'bg-white text-slate-700 rounded-bl-none border border-slate-100'}`}>
+                                            {m.text}
+                                        </div>
+                                    </div>
+                                ))}
+                                <div ref={chatEndRef} className="h-4" />
+                            </div>
+                        )}
+                    </div>
+
+                    {/* Chat Input */}
+                    {tab === 'chat' && (
+                        <div className="p-4 bg-white border-t border-slate-100 shrink-0">
+                            <form onSubmit={sendMessage} className="relative">
+                                <input 
+                                    value={inputText}
+                                    onChange={e => setInputText(e.target.value)}
+                                    placeholder="Ketik pesan..."
+                                    className="w-full bg-slate-100 border-none rounded-2xl py-4 pl-5 pr-14 text-sm focus:ring-2 focus:ring-emerald-500/20 placeholder:text-slate-400"
+                                />
+                                <button type="submit" className="absolute right-2 top-2 bottom-2 bg-emerald-800 text-white px-5 rounded-xl hover:bg-emerald-700 transition-colors">
+                                    <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M12 19l9 2-9-18-9 18 9-2zm0 0v-8"></path></svg>
+                                </button>
+                            </form>
+                        </div>
+                    )}
+                </div>
+            );
+        }
+
+        const root = ReactDOM.createRoot(document.getElementById('root'));
+        root.render(<App />);
+    </script>
+</body>
+</html>
